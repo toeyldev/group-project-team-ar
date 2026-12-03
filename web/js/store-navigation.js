@@ -85,14 +85,21 @@
     if (!ready) ready = init().catch(error => { ready = null; throw error; });
     return ready;
   }
-  async function requestRoute(aisles, from = startAisle) {
+  function formatDuration(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    return minutes ? `${minutes} min ${seconds % 60} sec` : `${seconds} sec`;
+  }
+
+  async function requestRoute(aisles, from = startAisle, finishAtCheckout = false) {
     const response = await fetch('/api/navigation', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ aisles, startAisle: from }),
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aisles, startAisle: from, finishAtCheckout }),
     });
     if (!response.ok) throw apiError(response, '/api/navigation');
     return response.json();
   }
+
   window.StoreNavigation = {
     getStartAisle: () => startAisle,
     // Adopt the server's position; returns true when it changed so the route is redrawn.
@@ -139,7 +146,11 @@
       try {
         await ensureReady();
         if (version !== revision) return;
-        const route = await requestRoute(items.filter(item => !item.checked).map(item => item.aisle ?? null));
+                const pendingAisles = items
+          .filter(item => !item.checked)
+          .map(item => item.aisle ?? null);
+        const finishAtCheckout = items.length > 0 || startAisle !== null;
+        const route = await requestRoute(pendingAisles, startAisle, finishAtCheckout);
         if (version !== revision) return;
         // Keep the server's position as is; the route already falls back to the entrance if it is unknown.
         if (route.start) showStart(route.start);
@@ -167,6 +178,23 @@
         const names = next ? items.filter(item => !item.checked && (item.aisle ?? '').trim().toUpperCase() === next.aisle).map(item => item.name).join(', ') : '';
         message.textContent = next ? `Next: ${names} · ${next.aisle}. ${route.stops.length} aisle stops.` : 'No mapped destinations remaining.';
         if (route.skipped.length) message.textContent += ` Not routed: ${route.skipped.map(stop => `${stop.aisle || 'No aisle'} (${stop.reason})`).join(', ')}.`;
+                if (route.estimate) {
+          const {
+            distanceMeters,
+            walkingSeconds,
+            checkoutSeconds,
+            totalSeconds,
+          } = route.estimate;
+          const label = route.skipped.length
+            ? 'Estimate for mapped stops'
+            : 'Estimated remaining trip';
+
+          message.textContent +=
+            ` ${label}: ~${Math.round(distanceMeters)} m · ${formatDuration(totalSeconds)} ` +
+            `(${formatDuration(walkingSeconds)} walking + ${formatDuration(checkoutSeconds)} checkout).`;
+        } else if (finishAtCheckout) {
+          message.textContent += ' Checkout route unavailable.';
+        }
         onRoute(route);
       } catch (error) {
         if (version !== revision) return;
