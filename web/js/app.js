@@ -1,9 +1,21 @@
 const LS_KEY = 'av_items';
 const LS_NEXT = 'av_nextId';
+const SERVER_SYNC_INTERVAL_MS = 2500;
+// The server's list replaces this browser's list when it reconnects, so offline edits are not kept.
+const OFFLINE_MESSAGE = 'Offline: this change is saved only in this browser and will be replaced by the server list when it reconnects.';
 
 let items = [];
 let nextId = 1;
 let apiOnline = false;
+let refreshInProgress = false;
+let serverMutationInProgress = false;
+
+function setStatus(message, isError = false) {
+  const appStatus = document.getElementById('appStatus');
+  if (!appStatus) return;
+  if (appStatus.textContent !== message) appStatus.textContent = message;
+  appStatus.classList.toggle('error', isError);
+}
 
 const AISLES_BY_ITEM = {
   'cup': 'E80',
@@ -12,9 +24,6 @@ const AISLES_BY_ITEM = {
   'potted plant': 'B5',
   'keyboard': 'D36',
   'backpack': 'P26',
-  'umbrella': 'UT50',
-  'handbag': 'AC50',
-  'tie': 'MN50',
   'suitcase': 'D49',
   'sports ball': 'Q21',
   'baseball bat': 'Q21',
@@ -36,19 +45,21 @@ const AISLES_BY_ITEM = {
   'donut': 'B31',
   'cake': 'B39',
   'chair': 'E83',
-  'tv': 'D69',
   'laptop': 'D27',
   'mouse': 'D36',
-  'remote': 'D69',
-  'toaster': 'D73',
   'book': 'D48',
   'clock': 'E83',
-  'vase': 'E10',
-  'scissors': 'A23',
   'teddy bear': 'P24',
   'hair drier': 'C20',
   'toothbrush': 'C27',
 };
+
+// Hide only these products, preserving all cached/database records and statuses.
+const HIDDEN_ITEMS = new Set(['scissors', 'handbag', 'tv', 'remote', 'toaster', 'vase', 'tie', 'umbrella']);
+function isActiveItem(item) {
+  return !HIDDEN_ITEMS.has(item.name.trim().toLowerCase());
+}
+function activeItems() { return items.filter(isActiveItem); }
 
 function aisleForItem(name) {
   const key = name.trim().toLowerCase();
@@ -75,12 +86,34 @@ async function tryHealth() {
 }
 
 async function loadFromServer() {
+  // The server routes from the shared trip position, so pickups on the glasses reorder this list too.
   const r = await fetch('/api/items');
   if (!r.ok) throw new Error('failed to load items');
   const rows = await r.json();
-  items = rows.map(serverRowToClient);
-  nextId = items.length ? Math.max(...items.map((i) => i.id)) + 1 : 1;
-  saveItems();
+  const serverStart = r.headers?.get?.('X-Trip-Start-Aisle');
+  const startChanged = typeof serverStart === 'string'
+    && Boolean(window.StoreNavigation?.syncStart?.(serverStart));
+  const detectedById = new Map(items.map((item) => [item.id, item.detected]));
+  const nextItems = rows.map((row) => {
+    const item = serverRowToClient(row);
+    item.detected = detectedById.get(item.id) || false;
+    return item;
+  });
+  const changed = startChanged || nextItems.length !== items.length || nextItems.some((item, index) => {
+    const current = items[index];
+    return !current
+      || current.id !== item.id
+      || current.name !== item.name
+      || current.aisle !== item.aisle
+      || current.checked !== item.checked
+      || current.detected !== item.detected;
+  });
+  nextId = nextItems.length ? Math.max(...nextItems.map((item) => item.id)) + 1 : 1;
+  if (changed) {
+    items = nextItems;
+    saveItems();
+  }
+  return changed;
 }
 
 function loadLocalOnly() {
@@ -92,7 +125,7 @@ function loadLocalOnly() {
 }
 
 function seedDemoItems() {
-  ['Milk', 'Eggs', 'Bread'].forEach((name) => {
+  ['Banana', 'Fork', 'Microwave'].forEach((name) => {
     items.push({
       id: nextId++,
       name,
@@ -104,130 +137,68 @@ function seedDemoItems() {
   localStorage.setItem(LS_NEXT, String(nextId));
 }
 
-let tripEstimateRequestId = 0;
-
-const tripCurrency = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-});
-
-function formatTripDuration(seconds) {
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  if (minutes === 0) return `${remainder} sec`;
-  if (remainder === 0) return `${minutes} min`;
-  return `${minutes} min ${remainder} sec`;
+function escapeItemText(value) {
+  return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 
-async function refreshTripEstimate() {
-  const requestId = ++tripEstimateRequestId;
-  const timeElement = document.getElementById('tripTime');
-  const costElement = document.getElementById('tripCost');
-  if (!timeElement || !costElement) return;
-
-  costElement.textContent = '';
-
-  if (items.length === 0) {
-    timeElement.textContent = 'Add items to see trip estimates.';
-    return;
+function renderList(routeReady = false) {
+  // Always keep completed rows at the bottom, including cached/offline lists.
+  items.sort((a, b) => Number(a.checked) - Number(b.checked));
+  if (!routeReady) {
+    items.forEach(item => { delete item.stopNumber; });
+    window.StoreNavigation?.update(activeItems(), route => {
+      const order = route.stops.map(stop => stop.aisle);
+      const rank = item => { const i = order.indexOf((item.aisle ?? '').trim().toUpperCase()); return i < 0 ? order.length : i; };
+      items.sort((a, b) => Number(a.checked) - Number(b.checked) || (a.checked ? 0 : rank(a) - rank(b)));
+      items.forEach(item => { item.stopNumber = item.checked || rank(item) === order.length ? null : rank(item) + 1; });
+      renderList(true);
+    });
   }
-
-  if (!apiOnline) {
-    timeElement.textContent = 'Trip estimates are available when connected.';
-    return;
-  }
-
-  timeElement.textContent = 'Updating trip estimates…';
-
-  try {
-    const response = await fetch('/api/trip-estimate');
-    if (!response.ok) throw new Error('Could not load trip estimate.');
-
-    const estimate = await response.json();
-    if (requestId !== tripEstimateRequestId) return;
-
-    if (estimate.itemCount === 0) {
-      timeElement.textContent = 'Add items to see trip estimates.';
-      return;
-    }
-
-    if (estimate.totalSeconds === null) {
-      timeElement.textContent =
-        `Trip time unavailable. ${estimate.timeUnavailableReason}`;
-    } else {
-      const total = formatTripDuration(estimate.totalSeconds);
-      const walking = formatTripDuration(estimate.walkingSeconds);
-      const checkout = formatTripDuration(estimate.checkoutSeconds);
-      timeElement.textContent =
-        `Estimated trip time: ${total} (${walking} walking + ${checkout} checkout)`;
-    }
-
-    const subtotal = tripCurrency.format(estimate.subtotalCents / 100);
-    const missing = estimate.unpricedItems.join(', ');
-
-    if (estimate.pricedItemCount === 0) {
-      costElement.textContent = `No demo prices available for ${missing}.`;
-    } else if (missing) {
-      costElement.textContent =
-        `Demo subtotal for priced items: ${subtotal} before tax. Missing prices for ${missing}.`;
-    } else {
-      costElement.textContent = `Estimated demo subtotal: ${subtotal} before tax.`;
-    }
-  } catch {
-    if (requestId !== tripEstimateRequestId) return;
-    timeElement.textContent = 'Could not load trip estimates. Refresh to try again.';
-  }
-}
-
-function renderList() {
   const ul = document.getElementById('shoppingList');
   ul.innerHTML = '';
-
-  items.forEach((item) => {
+  activeItems().forEach((item) => {
     const li = document.createElement('li');
-    li.className = 'list-item' + (item.detected ? ' detected' : '');
+    li.className = 'list-item' + (item.detected ? ' detected' : '') + (item.stopNumber === 1 ? ' next-stop' : '');
     li.dataset.id = item.id;
     const statusLabel = item.checked ? 'Picked up' : 'Not picked up';
     const statusClass = item.checked ? 'fulfilled' : 'pending';
-    const aisleLabel = item.aisle || 'N/A';
-
+    const aisleLabel = escapeItemText(item.aisle || 'N/A');
     li.innerHTML = `
       <div class="item-check ${item.checked ? 'checked' : ''}" data-action="toggle" data-id="${item.id}"></div>
-      <span class="item-name ${item.checked ? 'strikethrough' : ''}">${item.name}</span>
-      <span class="item-aisle">Aisle ${aisleLabel}</span>
+      <span class="item-name ${item.checked ? 'strikethrough' : ''}">${escapeItemText(item.name)}</span>
+      <span class="item-aisle">${item.stopNumber ? `Stop ${item.stopNumber} · ` : ''}Aisle ${aisleLabel}</span>
       <span class="item-status-badge ${statusClass}">${statusLabel}</span>
       <button type="button" class="item-delete" data-action="delete" data-id="${item.id}" title="Remove">✕</button>
     `;
     ul.appendChild(li);
   });
-
   ul.querySelectorAll('[data-action="toggle"]').forEach((el) => {
     el.addEventListener('click', () => toggleCheck(Number(el.dataset.id)));
   });
-
   ul.querySelectorAll('[data-action="delete"]').forEach((el) => {
     el.addEventListener('click', () => deleteItem(Number(el.dataset.id)));
   });
-
   updateCount();
   saveItems();
-  void refreshTripEstimate();
 }
 
 function updateCount() {
-  const total = items.length;
-  const done = items.filter((i) => i.checked).length;
+  const active = activeItems();
+  const total = active.length;
+  const done = active.filter((i) => i.checked).length;
   document.getElementById('itemCount').textContent =
     total === 0 ? '0 items' : `${done}/${total} picked up`;
 }
 
-async function addItem() {
-  const input = document.getElementById('itemInput');
-  const raw = input.value.trim();
-  if (!raw) return;
-  const name = raw.charAt(0).toUpperCase() + raw.slice(1);
+async function addItem(name) {
+  // Every dropdown item has a mapped aisle, so this also rejects stale or hidden values.
+  if (typeof name !== 'string' || !aisleForItem(name) || !isActiveItem({ name })) {
+    setStatus('Choose an item from the menu.', true);
+    return;
+  }
 
   if (apiOnline) {
+    serverMutationInProgress = true;
     try {
       const r = await fetch('/api/items', {
         method: 'POST',
@@ -235,40 +206,40 @@ async function addItem() {
         body: JSON.stringify({ name }),
       });
       if (!r.ok) throw new Error('post failed');
-
       await loadFromServer();
-      input.value = '';
       renderList();
+      setStatus(`${name} added. Changes from glasses sync automatically.`);
       return;
-    } catch {
-      alert('Could not add or refresh the checklist. Refresh before retrying.');
+    } catch (error) {
+      apiOnline = false;
+      setStatus(`Could not add ${name}: ${error.message}`, true);
       return;
+    } finally {
+      serverMutationInProgress = false;
     }
   }
 
   items.push({ id: nextId++, name, aisle: aisleForItem(name), checked: false, detected: false });
   localStorage.setItem(LS_NEXT, String(nextId));
-  input.value = '';
   renderList();
+  setStatus(OFFLINE_MESSAGE, true);
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  document.getElementById('commonItemSelect').addEventListener('change', (e) => {
-    const sel = e.target;
-    const v = sel.value;
-    if (!v) return;
-    document.getElementById('itemInput').value = v;
-    sel.selectedIndex = 0;
-    document.getElementById('itemInput').focus();
+  const commonItemSelect = document.getElementById('commonItemSelect');
+  commonItemSelect.addEventListener('change', () => {
+    const name = commonItemSelect.value;
+    commonItemSelect.selectedIndex = 0;
+    if (name) return addItem(name);
   });
-
-  document.getElementById('itemInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') addItem();
-  });
-
-  document.getElementById('addBtn').addEventListener('click', () => addItem());
   document.getElementById('clearPickedBtn').addEventListener('click', () => clearChecked());
   document.getElementById('refreshBtn').addEventListener('click', () => refreshFromServer());
+  document.getElementById('newTrip').addEventListener('click', async () => {
+    const reset = window.StoreNavigation?.resetTrip();
+    renderList();
+    await reset;
+    await refreshFromServer();
+  });
 
   apiOnline = await tryHealth();
 
@@ -288,15 +259,25 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   renderList();
+  setStatus(
+    apiOnline
+      ? 'Connected. Changes from glasses update automatically.'
+      : 'Server unavailable. Showing this browser’s saved list; changes will not reach glasses.',
+    !apiOnline
+  );
+  window.setInterval(() => {
+    if (document.visibilityState !== 'hidden') refreshFromServer();
+  }, SERVER_SYNC_INTERVAL_MS);
 });
 
-async function toggleCheck(id) {
+async function toggleCheck(id, detected = false) {
   const item = items.find((i) => i.id === id);
-  if (!item) return;
+  if (!item || !isActiveItem(item)) return;
   const newChecked = !item.checked;
   const status = newChecked ? 'picked_up' : 'not_picked_up';
 
   if (apiOnline) {
+    serverMutationInProgress = true;
     try {
       const r = await fetch(`/api/items/${id}`, {
         method: 'PATCH',
@@ -304,68 +285,96 @@ async function toggleCheck(id) {
         body: JSON.stringify({ status }),
       });
       if (!r.ok) throw new Error('patch failed');
-
+      if (newChecked) await window.StoreNavigation?.recordPickup(item.aisle);
       await loadFromServer();
+      if (detected) {
+        const refreshed = items.find(i => i.id === id);
+        if (refreshed) refreshed.detected = true;
+      }
       renderList();
       return;
-    } catch {
-      alert('Could not update or refresh the checklist. Refresh before retrying.');
+    } catch (error) {
+      apiOnline = false;
+      setStatus(`Could not update ${item.name}: ${error.message}`, true);
       return;
+    } finally {
+      serverMutationInProgress = false;
     }
   }
 
   item.checked = newChecked;
+  if (detected) item.detected = true;
+  if (newChecked) await window.StoreNavigation?.recordPickup(item.aisle);
   renderList();
+  setStatus(OFFLINE_MESSAGE, true);
 }
 
 async function deleteItem(id) {
+  const item = activeItems().find((current) => current.id === id);
+  if (!item) return;
+
   if (apiOnline) {
+    serverMutationInProgress = true;
     try {
       const r = await fetch(`/api/items/${id}`, { method: 'DELETE' });
       if (!r.ok) throw new Error('delete failed');
-
       await loadFromServer();
       renderList();
       return;
-    } catch {
-      alert('Could not delete or refresh the checklist. Refresh before retrying.');
+    } catch (error) {
+      apiOnline = false;
+      setStatus(`Could not remove ${item.name}: ${error.message}`, true);
       return;
+    } finally {
+      serverMutationInProgress = false;
     }
   }
-
   items = items.filter((i) => i.id !== id);
   renderList();
+  setStatus(OFFLINE_MESSAGE, true);
 }
 
 async function clearChecked() {
-  const toRemove = items.filter((i) => i.checked);
-
+  const toRemove = activeItems().filter((i) => i.checked);
   if (apiOnline) {
+    serverMutationInProgress = true;
     try {
-      for (const i of toRemove) {
-        const r = await fetch(`/api/items/${i.id}`, { method: 'DELETE' });
-        if (!r.ok) throw new Error('delete failed');
+      for (const item of toRemove) {
+        const r = await fetch(`/api/items/${item.id}`, { method: 'DELETE' });
+        if (!r.ok) throw new Error(`delete failed for ${item.name}`);
       }
-    } catch {
-      alert('Some items could not be removed. Refreshing the checklist.');
+      await loadFromServer();
+      renderList();
+      return;
+    } catch (error) {
+      apiOnline = false;
+      setStatus(`Could not remove all picked-up items: ${error.message}`, true);
+      return;
+    } finally {
+      serverMutationInProgress = false;
     }
-
-    await refreshFromServer();
-    return;
   }
-
-  items = items.filter((i) => !i.checked);
+  items = items.filter((i) => !i.checked || !isActiveItem(i));
   renderList();
+  setStatus(OFFLINE_MESSAGE, true);
 }
 
 async function refreshFromServer() {
-  if (!apiOnline) return;
-
+  if (refreshInProgress || serverMutationInProgress) return;
+  refreshInProgress = true;
   try {
-    await loadFromServer();
-    renderList();
-  } catch {
+    if (!apiOnline) {
+      apiOnline = await tryHealth();
+      if (!apiOnline) throw new Error('Checklist server is unavailable');
+    }
+    const changed = await loadFromServer();
+    if (changed) renderList();
+    setStatus('Connected. Changes from glasses update automatically.');
+  } catch (error) {
     apiOnline = false;
+    setStatus(`Unable to sync with the server: ${error.message}`, true);
+  } finally {
+    refreshInProgress = false;
   }
 }
 
@@ -373,28 +382,10 @@ function saveItems() {
   localStorage.setItem(LS_KEY, JSON.stringify(items));
 }
 
-window.appItems = () => items;
-
+window.appItems = () => activeItems();
 window.markDetected = async (name) => {
   const item = items.find((i) => i.name.toLowerCase() === name.toLowerCase());
-  if (item && !item.checked) {
-    item.detected = true;
-    item.checked = true;
-
-    if (apiOnline) {
-      try {
-        await fetch(`/api/items/${item.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: 'picked_up' }),
-        });
-      } catch {
-        /* ignore */
-      }
-    }
-
-    renderList();
-  }
+  if (item && isActiveItem(item) && !item.checked) await toggleCheck(item.id, true);
 };
 
 window.addItem = addItem;
