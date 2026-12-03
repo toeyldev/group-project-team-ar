@@ -4,8 +4,16 @@ import type { StoreMap } from './pathfinding/storeMap.js';
 import type { GroceryRow } from './db.js';
 
 type FloorPlan = {
-  name: string; width: number; height: number; image: string; entrance: Point;
-  corridors: Point[][]; aisles: Record<string, Point>; approximate: string[]; notice: string;
+  name: string;
+  width: number;
+  height: number;
+  image: string;
+  entrance: Point;
+  checkout: Point;
+  corridors: Point[][];
+  aisles: Record<string, Point>;
+  approximate: string[];
+  notice: string;
 };
 export const floorPlan = JSON.parse(readFileSync(new URL('../data/target_store_map.json', import.meta.url), 'utf8')) as FloorPlan;
 
@@ -24,7 +32,13 @@ export function buildNavigationMap(plan: FloorPlan): StoreMap {
       }
     }
   }
-  return { name: plan.name, grid, entrance: plan.entrance, checkout: plan.entrance, aisles: plan.aisles };
+    return {
+      name: plan.name,
+      grid,
+      entrance: plan.entrance,
+      checkout: plan.checkout,
+      aisles: plan.aisles,
+  };
 }
 export const targetMap = buildNavigationMap(floorPlan);
 export const normalizeAisle = (aisle: string | null) => (aisle ?? '').trim().toUpperCase();
@@ -38,7 +52,18 @@ export function resolveNavigationStart(startAisle: string | null = null, map = t
     : { aisle: null, point: map.entrance };
 }
 
-export function navigate(aisleIds: (string | null)[], map = targetMap, startAisle: string | null = null) {
+// Rough demo scale: 492 map units represent about 98 meters.
+const METERS_PER_MAP_UNIT = 0.2;
+const WALKING_METERS_PER_SECOND = 1;
+const CHECKOUT_SECONDS = 120;
+
+/** Deterministic nearest-neighbor itinerary using A* path distances. */
+export function navigate(
+  aisleIds: (string | null)[],
+  map = targetMap,
+  startAisle: string | null = null,
+  finishAtCheckout = false,
+) {
   const start = resolveNavigationStart(startAisle, map);
   const pending = [...new Set(aisleIds.map(normalizeAisle))].sort();
   const skipped: { aisle: string; reason: string }[] = [];
@@ -48,20 +73,48 @@ export function navigate(aisleIds: (string | null)[], map = targetMap, startAisl
     if (reason) skipped.push({ aisle, reason });
     return !reason;
   });
+
   let at = start.point;
   const path: Point[] = [];
   const stops: { aisle: string; point: Point; approximate: boolean }[] = [];
+
   while (remaining.length) {
-    const legs = remaining.map(aisle => ({ aisle, path: findPath(map.grid, at, map.aisles[aisle])! }));
+    const legs = remaining.map(aisle => ({
+      aisle,
+      path: findPath(map.grid, at, map.aisles[aisle])!,
+    }));
     legs.sort((a, b) => a.path.length - b.path.length || a.aisle.localeCompare(b.aisle));
+
     const leg = legs[0];
     if (!path.length) path.push(at);
     path.push(...leg.path.slice(1));
     at = map.aisles[leg.aisle];
-    stops.push({ aisle: leg.aisle, point: at, approximate: floorPlan.approximate.includes(leg.aisle) });
+    stops.push({
+      aisle: leg.aisle,
+      point: at,
+      approximate: floorPlan.approximate.includes(leg.aisle),
+    });
     remaining.splice(remaining.indexOf(leg.aisle), 1);
   }
-  return { start, path, stops, skipped, totalSteps: Math.max(0, path.length - 1) };
+
+  // The checkout point is an approximate approach on the traced corridor.
+  const checkoutPath = finishAtCheckout ? findPath(map.grid, at, map.checkout) : null;
+  if (checkoutPath) {
+    if (!path.length) path.push(at);
+    path.push(...checkoutPath.slice(1));
+  }
+
+  const totalSteps = Math.max(0, path.length - 1);
+  const distanceMeters = totalSteps * METERS_PER_MAP_UNIT;
+  const walkingSeconds = Math.ceil(distanceMeters / WALKING_METERS_PER_SECOND);
+  const estimate = checkoutPath ? {
+    distanceMeters,
+    walkingSeconds,
+    checkoutSeconds: CHECKOUT_SECONDS,
+    totalSeconds: walkingSeconds + CHECKOUT_SECONDS,
+  } : null;
+
+  return { start, path, stops, skipped, totalSteps, estimate };
 }
 
 export function orderTargetChecklist(items: readonly GroceryRow[], startAisle: string | null = null): GroceryRow[] {
