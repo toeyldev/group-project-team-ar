@@ -54,7 +54,13 @@ app.post('/api/navigation', (req, res) => {
     res.status(400).json({ error: 'startAisle must be a string of up to 40 characters or null' });
     return;
   }
-  res.json(navigate(aisles, undefined, startAisle));
+  const finishAtCheckout = req.body?.finishAtCheckout;
+  if (finishAtCheckout !== undefined && typeof finishAtCheckout !== 'boolean') {
+    res.status(400).json({ error: 'finishAtCheckout must be a boolean' });
+    return;
+  }
+
+  res.json(navigate(aisles, undefined, startAisle, finishAtCheckout));
 });
 
 app.get('/api/items', async (req, res) => {
