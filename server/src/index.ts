@@ -63,6 +63,19 @@ app.post('/api/navigation', (req, res) => {
   res.json(navigate(aisles, undefined, startAisle, finishAtCheckout));
 });
 
+// Remaining trip time for the glasses: unchecked items from the shared trip position to checkout.
+app.get('/api/trip-estimate', async (_req, res) => {
+  try {
+    const items = await listItems();
+    const pending = items.filter(item => item.status !== 'picked_up');
+    const tripAisle = items.some(item => item.status === 'picked_up') ? await getTripPosition() : null;
+    const route = navigate(pending.map(item => item.aisle), undefined, tripAisle, true);
+    res.json({ estimate: route.estimate, stops: route.stops.length, skipped: route.skipped.length });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
 app.get('/api/items', async (req, res) => {
   try {
     const startAisle = req.query?.startAisle;

@@ -16,6 +16,8 @@ var progressWidgets = null;
 var completedCount = 0;
 var totalCount = 0;
 var lastDebugKey = "";
+// Remaining trip time line under the title, from GET /api/trip-estimate
+var tripTimeText = "";
 var BAR_CORNER_RADIUS = 0.5;
 var BAR_TRACK_COLOR = new vec4(1, 1, 1, 0.25);
 var BAR_FILL_COLOR = new vec4(0.15, 0.65, 0.25, 0.6);
@@ -59,6 +61,9 @@ function formatHeader(items) {
   var lines = ["Grocery List"];
   if (items.length === 0) {
     lines.push("No items yet.");
+  }
+  if (tripTimeText) {
+    lines.push(tripTimeText);
   }
   lines.push("");
   lines.push("Progress:");
@@ -351,6 +356,22 @@ function scheduleNextPoll() {
   event.reset(POLL_INTERVAL_SECONDS);
 }
 
+// Fetch the remaining trip time and hide the line if there is a failure
+async function updateTripTime(internetModule) {
+  try {
+    var response = await internetModule.fetch(script.apiUrl.replace(/\/items\/?$/, "/trip-estimate"));
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error("HTTP " + response.status);
+    }
+    var body = await response.json();
+    var seconds = body && body.estimate ? body.estimate.totalSeconds : null;
+    tripTimeText = typeof seconds === "number" ? "Trip: ~" + Math.max(1, Math.round(seconds / 60)) + " min left" : "";
+  } catch (error) {
+    print("GroceryListController trip time unavailable: " + (error && error.message ? error.message : String(error)));
+    tripTimeText = "";
+  }
+}
+
 async function pollChecklist() {
   if (requestInProgress) {
     scheduleNextPoll();
@@ -387,9 +408,15 @@ async function pollChecklist() {
     if (!Array.isArray(data)) {
       throw new Error("API response is not an items array");
     }
-    renderChecklist(data.map(function(row) {
+    var items = data.map(function(row) {
       return { id: row.id, name: row.name, aisle: row.aisle, checked: row.status === "picked_up" };
-    }));
+    });
+    if (items.some(function(item) { return !item.checked; })) {
+      await updateTripTime(internetModule);
+    } else {
+      tripTimeText = ""; // nothing left to pick up
+    }
+    renderChecklist(items);
   } catch (error) {
     var details = error && error.message ? error.message : String(error);
     print("GroceryListController request error: " + details);
