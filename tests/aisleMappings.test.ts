@@ -1,20 +1,23 @@
-import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import mysql from 'mysql2/promise';
-import { AISLES_BY_ITEM, aisleForItem, aisleMigrationSql, aisleMigrationParams } from './aisleMappings.js';
-import { orderChecklist } from './checklistOrdering.js';
-import { floorPlan, navigate } from './targetNavigation.js';
+import { createRequire } from 'node:module';
+// mysql2 and dotenv are installed in server/, so load them from there
+const serverRequire = createRequire(new URL('../server/package.json', import.meta.url));
+serverRequire('dotenv/config');
+const mysql = serverRequire('mysql2/promise');
+import { AISLES_BY_ITEM, aisleForItem, aisleMigrationSql, aisleMigrationParams } from '../server/src/aisleMappings.js';
+import { orderChecklist } from '../server/src/checklistOrdering.js';
+import { floorPlan, navigate } from '../server/src/targetNavigation.js';
 
 const expected: Record<string, string> = Object.fromEntries(`Cup:E80,Bottle:Q19,Microwave:D74,Potted plant:B5,Keyboard:D36,Backpack:P26,Umbrella:UT50,Handbag:AC50,Tie:MN50,Suitcase:D49,Sports ball:Q21,Baseball bat:Q21,Baseball glove:Q21,Tennis racket:Q19,Wine glass:E66,Fork:E73,Knife:E60,Spoon:E73,Bowl:E80,Banana:B49,Apple:B50,Sandwich:B43,Orange:B49,Broccoli:B57,Carrot:B57,Hot dog:B48,Pizza:B42,Donut:B31,Cake:B39,Chair:E83,TV:D69,Laptop:D27,Mouse:D36,Remote:D69,Toaster:D73,Book:D48,Clock:E83,Vase:E10,Scissors:A23,Teddy bear:P24,Hair drier:C20,Toothbrush:C27`.split(',').map(pair => pair.split(':')));
 const removed = new Set(['scissors', 'handbag', 'tv', 'remote', 'toaster', 'vase', 'tie', 'umbrella']);
 const activeExpected = Object.fromEntries(Object.entries(expected).filter(([name]) => !removed.has(name.toLowerCase())));
-const source = readFileSync(new URL('../../web/js/app.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../web/js/app.js', import.meta.url), 'utf8');
 
 test('all 34 dropdown items have exact supported aisles; historical backend mappings remain intact', () => {
-  const html = readFileSync(new URL('../../web/app.html', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../web/app.html', import.meta.url), 'utf8');
   const names = [...html.matchAll(/<option value="([^"]+)">/g)].map(match => match[1]);
   assert.equal(names.length, 34);
   assert.deepEqual(names.map(name => name.toLowerCase()), Object.keys(activeExpected).map(name => name.toLowerCase()));

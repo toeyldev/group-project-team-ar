@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../../web/js/app.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../web/js/app.js', import.meta.url), 'utf8');
 
 for (const action of ["addItem('Fork')", 'toggleCheck(1)', 'toggleCheck(2)', 'deleteItem(1)', 'clearChecked()']) {
   test(`Node website refreshes server order after ${action}`, async () => {
