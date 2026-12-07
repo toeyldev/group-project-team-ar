@@ -59,8 +59,7 @@ app.post('/api/navigation', (req, res) => {
     res.status(400).json({ error: 'finishAtCheckout must be a boolean' });
     return;
   }
-
-  res.json(navigate(aisles, undefined, startAisle, finishAtCheckout));
+  res.json(navigate(aisles, undefined, startAisle, finishAtCheckout ?? false));
 });
 
 // Remaining trip time for the glasses: unchecked items from the shared trip position to checkout.
@@ -157,6 +156,19 @@ app.delete('/api/items/:id', async (req, res) => {
 app.get('/api/trip', async (_req, res) => {
   try {
     res.json({ startAisle: await getTripPosition() });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+// "Checked out" from the glasses or website: remove the picked-up items and go back to the entrance.
+app.post('/api/trip/checkout', async (_req, res) => {
+  try {
+    const items = await listItems();
+    const picked = items.filter(item => item.status === 'picked_up');
+    for (const item of picked) await deleteItem(item.id);
+    await setTripPosition(null);
+    res.json({ removed: picked.length });
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }

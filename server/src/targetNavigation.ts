@@ -96,25 +96,25 @@ export function navigate(
     });
     remaining.splice(remaining.indexOf(leg.aisle), 1);
   }
-
-  // The checkout point is an approximate approach on the traced corridor.
-  const checkoutPath = finishAtCheckout ? findPath(map.grid, at, map.checkout) : null;
-  if (checkoutPath) {
+  // Optionally end every trip at checkout, even when no aisle stops remain.
+  let checkout: Point | null = null;
+  const checkoutLeg = finishAtCheckout ? findPath(map.grid, at, map.checkout) : null;
+  if (checkoutLeg) {
     if (!path.length) path.push(at);
-    path.push(...checkoutPath.slice(1));
+    path.push(...checkoutLeg.slice(1));
+    checkout = map.checkout;
   }
-
   const totalSteps = Math.max(0, path.length - 1);
+  // Trip time estimate (from the timeCalculation branch): walking time plus a fixed checkout time.
   const distanceMeters = totalSteps * METERS_PER_MAP_UNIT;
   const walkingSeconds = Math.ceil(distanceMeters / WALKING_METERS_PER_SECOND);
-  const estimate = checkoutPath ? {
+  const estimate = checkout ? {
     distanceMeters,
     walkingSeconds,
     checkoutSeconds: CHECKOUT_SECONDS,
     totalSeconds: walkingSeconds + CHECKOUT_SECONDS,
   } : null;
-
-  return { start, path, stops, skipped, totalSteps, estimate };
+  return { start, path, stops, skipped, checkout, totalSteps, estimate };
 }
 
 export function orderTargetChecklist(items: readonly GroceryRow[], startAisle: string | null = null): GroceryRow[] {
