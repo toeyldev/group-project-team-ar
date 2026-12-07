@@ -15,7 +15,7 @@
     marker.setAttribute('cx', x); marker.setAttribute('cy', y);
     const label = document.getElementById('navigationStartLabel');
     label.setAttribute('x', x + 8); label.setAttribute('y', y - 8);
-    label.textContent = labelText ? labelText : start.aisle ?`You are here · ${start.aisle}` : 'Start · entrance';
+    label.textContent = labelText ? labelText : start.aisle ?`You are here · ${start.aisle}` : 'You are here · entrance';
   }
   const element = (tag, attrs = {}, text) => {
     const node = document.createElementNS(NS, tag);
@@ -89,6 +89,40 @@
     const minutes = Math.floor(seconds / 60);
     if (!minutes) return `${seconds} sec`;
     return seconds % 60 ? `${minutes} min ${seconds % 60} sec` : `${minutes} min`;
+  }
+  // Two-way "lanes": shift the route LANE units to the right of the walking direction, so a corridor
+  // walked out and back shows two side-by-side lines instead of one overlapping line.
+  // The first and last points stay exact so the route still starts and ends on the real points.
+  const LANE = 3;
+  function laneOffsetPath(path) {
+    if (path.length < 3) return path;
+    // Collapse unit steps into corner vertices.
+    const pts = [path[0]];
+    for (let i = 1; i < path.length - 1; i++) {
+      const [a, b, c] = [path[i - 1], path[i], path[i + 1]];
+      const d1 = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
+      const d2 = [Math.sign(c[0] - b[0]), Math.sign(c[1] - b[1])];
+      if (d1[0] !== d2[0] || d1[1] !== d2[1]) pts.push(b);
+    }
+    pts.push(path[path.length - 1]);
+    const normal = (a, b) => { const dx = Math.sign(b[0] - a[0]), dy = Math.sign(b[1] - a[1]); return [-dy, dx]; };
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length; i++) {
+      const nIn = i > 0 ? normal(pts[i - 1], pts[i]) : null;
+      const nOut = i < pts.length - 1 ? normal(pts[i], pts[i + 1]) : null;
+      const p = pts[i];
+      if (nIn && nOut && nIn[0] === -nOut[0] && nIn[1] === -nOut[1]) {
+        // U-turn (e.g. at an aisle stop): step across from one lane to the other.
+        out.push([p[0] + LANE * nIn[0], p[1] + LANE * nIn[1]], [p[0] + LANE * nOut[0], p[1] + LANE * nOut[1]]);
+      } else if (nIn && nOut && (nIn[0] !== nOut[0] || nIn[1] !== nOut[1])) {
+        out.push([p[0] + LANE * (nIn[0] + nOut[0]), p[1] + LANE * (nIn[1] + nOut[1])]); // corner
+      } else {
+        const n = nIn ?? nOut;
+        out.push([p[0] + LANE * n[0], p[1] + LANE * n[1]]);
+      }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
   }
   // Large "Estimated remaining trip" line under the checklist; hidden when there is no estimate.
   // Set when the shopper presses "Checked out"; cleared once a new list is started.
@@ -204,9 +238,9 @@
         } else if (route.start) showStart(route.start);
         routeLayer.replaceChildren();
         if (route.path.length > 1) {
-          const points = route.path.map(point => point.join(',')).join(' ');
+          const points = laneOffsetPath(route.path).map(point => point.join(',')).join(' ');
           routeLayer.append(element('polyline', { points, fill: 'none', stroke: 'white', 'stroke-width': 7, 'stroke-linejoin': 'round' }));
-          routeLayer.append(element('polyline', { points, fill: 'none', stroke: '#dc0000', 'stroke-width': 4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+          routeLayer.append(element('polyline', { points, class: 'route-line', fill: 'none', stroke: '#dc0000', 'stroke-width': 4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
         }
         route.stops.forEach((stop, index) => {
           const [x, y] = stop.point;
@@ -222,6 +256,20 @@
           group.append(element('text', { x: x + 9, y: markerY - 7, class: 'map-label' }, `${stop.aisle}${stop.approximate ? ' ≈' : ''}`));
           routeLayer.append(group);
         });
+        // Small direction arrows along the route, one every ARROW_SPACING map units (one group, after the markers).
+        const ARROW_SPACING = 45;
+        if (route.path.length > ARROW_SPACING + 12) {
+          const arrows = element('g', { class: 'route-arrows' });
+          for (let i = ARROW_SPACING; i < route.path.length - 12; i += ARROW_SPACING) {
+            const [cx, cy] = route.path[i];
+            const [px, py] = route.path[i - 1];
+            const angle = Math.atan2(cy - py, cx - px) * 180 / Math.PI;
+            // Same lane as the line: LANE units to the right of the walking direction.
+            const x = cx - LANE * Math.sign(cy - py), y = cy + LANE * Math.sign(cx - px);
+            arrows.append(element('path', { d: 'M -3.5 -3 L 3.5 0 L -3.5 3 Z', transform: `translate(${x} ${y}) rotate(${angle})`, fill: 'white' }));
+          }
+          routeLayer.append(arrows);
+        }
         const next = route.stops[0];
         const names = next ? items.filter(item => !item.checked && (item.aisle ?? '').trim().toUpperCase() === next.aisle).map(item => item.name).join(', ') : '';
         message.textContent = next ? `Next: ${names} · ${next.aisle}. ${route.stops.length} aisle stops.` : 'No mapped destinations remaining.';

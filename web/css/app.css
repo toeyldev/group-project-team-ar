@@ -384,3 +384,7 @@
   .item-input { min-width: 0; }
   .app-main { padding: 16px 10px; }
 }
+/* Animated route: red dashes march along the walking direction over the white halo. */
+.route-line { stroke-dasharray: 12 5; animation: route-flow 0.9s linear infinite; }
+@keyframes route-flow { to { stroke-dashoffset: -17; } }
+@media (prefers-reduced-motion: reduce) { .route-line { animation: none; stroke-dasharray: none; } }
