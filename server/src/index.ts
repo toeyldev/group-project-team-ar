@@ -84,9 +84,15 @@ app.get('/api/items', async (req, res) => {
       return;
     }
     // Without ?startAisle, route from the saved trip position shared by the glasses and website.
-    const tripAisle = await getTripPosition();
+    const items = await listItems();
+    let tripAisle = await getTripPosition();
+    // Nothing checked off yet means the trip hasn't started: route from the entrance.
+    if (tripAisle !== null && !items.some(item => item.status === 'picked_up')) {
+      await setTripPosition(null);
+      tripAisle = null;
+    }
     res.set('X-Trip-Start-Aisle', tripAisle ?? '');
-    res.json(orderChecklist(await listItems(), startAisle ?? tripAisle));
+    res.json(orderChecklist(items, startAisle ?? tripAisle));
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }
