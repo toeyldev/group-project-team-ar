@@ -234,6 +234,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   document.getElementById('clearPickedBtn').addEventListener('click', () => clearChecked());
   document.getElementById('refreshBtn').addEventListener('click', () => refreshFromServer());
+  // "Checked out" (shown when every item is picked up): clear the finished list and start over at the entrance.
+  document.addEventListener('aislevision:checked-out', async () => {
+    const reset = window.StoreNavigation?.resetTrip();
+    await reset;
+    await clearChecked();
+  });
   document.getElementById('newTrip').addEventListener('click', async () => {
     const reset = window.StoreNavigation?.resetTrip();
     renderList();

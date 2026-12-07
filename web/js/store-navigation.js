@@ -9,13 +9,13 @@
     startAisle = aisle;
   }
   let pickupQueue = Promise.resolve(), tripRevision = 0;
-  function showStart(start) {
+  function showStart(start, labelText) {
     const [x, y] = start.point;
     const marker = document.getElementById('navigationStart');
     marker.setAttribute('cx', x); marker.setAttribute('cy', y);
     const label = document.getElementById('navigationStartLabel');
     label.setAttribute('x', x + 8); label.setAttribute('y', y - 8);
-    label.textContent = start.aisle ? `You are here · ${start.aisle}` : 'Start · entrance';
+    label.textContent = labelText ? labelText : start.aisle ?`You are here · ${start.aisle}` : 'Start · entrance';
   }
   const element = (tag, attrs = {}, text) => {
     const node = document.createElementNS(NS, tag);
@@ -87,13 +87,58 @@
   }
   function formatDuration(seconds) {
     const minutes = Math.floor(seconds / 60);
-    return minutes ? `${minutes} min ${seconds % 60} sec` : `${seconds} sec`;
+    if (!minutes) return `${seconds} sec`;
+    return seconds % 60 ? `${minutes} min ${seconds % 60} sec` : `${minutes} min`;
   }
-
+  // Large "Estimated remaining trip" line under the checklist; hidden when there is no estimate.
+  // Set when the shopper presses "Checked out"; cleared once a new list is started.
+  let tripComplete = false;
+  // True while every item is picked up; if the list then empties, someone checked out (e.g. on the glasses).
+  let awaitingCheckout = false;
+  function showTripEstimate(route, items = []) {
+    const box = document.getElementById('tripEstimate');
+    if (!box) return;
+    const estimate = route?.estimate;
+    const pending = items.filter(item => !item.checked);
+    if (items.length === 0) {
+      // An empty list has nothing to estimate; after checkout, say the trip is done instead.
+      if (tripComplete) {
+        const done = document.createElement('strong');
+        done.textContent = 'Trip complete.';
+        box.replaceChildren(done, ' Thanks for shopping! Add items to start a new trip.');
+        box.hidden = false;
+      } else {
+        box.hidden = true;
+      }
+      return;
+    }
+    tripComplete = false;
+    if (!estimate) { box.hidden = true; box.replaceChildren?.(); return; }
+    const allPicked = pending.length === 0;
+    const label = allPicked ? 'All items picked up. Head to checkout: '
+      : route.skipped.length ? 'Estimate for mapped stops: ' : 'Estimated remaining trip: ';
+    const time = document.createElement('strong'); // HTML element; element() makes SVG nodes
+    time.textContent = formatDuration(estimate.totalSeconds);
+    const breakdown = document.createElement('small');
+    breakdown.textContent = `${formatDuration(estimate.walkingSeconds)} walking + ${formatDuration(estimate.checkoutSeconds)} checkout`;
+    box.replaceChildren(label, time, ` · ~${Math.round(estimate.distanceMeters)} m`, breakdown);
+    if (allPicked) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn-secondary btn-strong checkout-btn';
+      button.textContent = 'Checked out';
+      button.addEventListener('click', () => {
+        button.disabled = true;
+        tripComplete = true;
+        document.dispatchEvent(new CustomEvent('aislevision:checked-out'));
+      });
+      box.append(button);
+    }
+    box.hidden = false;
+  }
   async function requestRoute(aisles, from = startAisle, finishAtCheckout = false) {
     const response = await fetch('/api/navigation', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ aisles, startAisle: from, finishAtCheckout }),
     });
     if (!response.ok) throw apiError(response, '/api/navigation');
@@ -140,20 +185,23 @@
     },
     async update(items, onRoute) {
       const version = ++revision;
+      if (items.length === 0 && awaitingCheckout) tripComplete = true;
+      awaitingCheckout = items.length > 0 && items.every(item => item.checked);
       const message = document.getElementById('mapStatus');
       routeLayer?.replaceChildren();
       message.textContent = 'Updating route…';
       try {
         await ensureReady();
         if (version !== revision) return;
-                const pendingAisles = items
-          .filter(item => !item.checked)
-          .map(item => item.aisle ?? null);
-        const finishAtCheckout = items.length > 0 || startAisle !== null;
-        const route = await requestRoute(pendingAisles, startAisle, finishAtCheckout);
+        const route = await requestRoute(items.filter(item => !item.checked).map(item => item.aisle ?? null), startAisle, true);
         if (version !== revision) return;
         // Keep the server's position as is; the route already falls back to the entrance if it is unknown.
-        if (route.start) showStart(route.start);
+        // After "Checked out", the shopper is at checkout: show the way out, checkout → entrance.
+        const exiting = tripComplete && items.length === 0 && route.checkout && route.path.length > 1;
+        if (exiting) {
+          route.path = [...route.path].reverse();
+          showStart({ aisle: null, point: route.checkout }, 'You are here · checkout');
+        } else if (route.start) showStart(route.start);
         routeLayer.replaceChildren();
         if (route.path.length > 1) {
           const points = route.path.map(point => point.join(',')).join(' ');
@@ -177,28 +225,15 @@
         const next = route.stops[0];
         const names = next ? items.filter(item => !item.checked && (item.aisle ?? '').trim().toUpperCase() === next.aisle).map(item => item.name).join(', ') : '';
         message.textContent = next ? `Next: ${names} · ${next.aisle}. ${route.stops.length} aisle stops.` : 'No mapped destinations remaining.';
+        if (exiting) message.textContent = 'Trip complete. Route back to the entrance.';
+        else if (route.checkout) message.textContent += next ? ' Route ends at checkout.' : ' Head to checkout.';
+        showTripEstimate(route, items);
         if (route.skipped.length) message.textContent += ` Not routed: ${route.skipped.map(stop => `${stop.aisle || 'No aisle'} (${stop.reason})`).join(', ')}.`;
-                if (route.estimate) {
-          const {
-            distanceMeters,
-            walkingSeconds,
-            checkoutSeconds,
-            totalSeconds,
-          } = route.estimate;
-          const label = route.skipped.length
-            ? 'Estimate for mapped stops'
-            : 'Estimated remaining trip';
-
-          message.textContent +=
-            ` ${label}: ~${Math.round(distanceMeters)} m · ${formatDuration(totalSeconds)} ` +
-            `(${formatDuration(walkingSeconds)} walking + ${formatDuration(checkoutSeconds)} checkout).`;
-        } else if (finishAtCheckout) {
-          message.textContent += ' Checkout route unavailable.';
-        }
         onRoute(route);
       } catch (error) {
         if (version !== revision) return;
         routeLayer?.replaceChildren();
+        showTripEstimate(null, items);
         message.textContent = `Navigation unavailable. ${error instanceof Error ? error.message : 'Refresh to retry.'} Your checklist is still available.`;
         console.error('Store navigation failed:', error);
       }
