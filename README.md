@@ -43,15 +43,7 @@ AisleVision is an Augmented Reality (AR) grocery assistant designed for Snap Spe
 - **Path Planning:**
   - 2D store-map data collection and an A* pathfinding algorithm with unit tests (branch: `feature/2d-path-planning`).
   - 2D path planning is integrated into the checklist, so items are reordered based on their location in the store.
-
-#### Incomplete/left for the Expo:
-- **Object detection and checklist:**
-  - Tune auto check-off sensitivity (reach, box padding, hold time) in real stores.
-- **Path planning:**
-  - Add a time estimate based on route distance.
-- **Optional:**
-  - Voice narration and 3D arrows for navigation.
-  - Add more grocery items to detection by custom-training the model/adding second detection model.
+  - The remaining trip time is estimated from the route distance plus checkout time, and shown on the glasses and the website.
 
 ---
 
@@ -382,19 +374,5 @@ The web page is available at `http://localhost:3000/app.html`. Add supported
 items from the dropdown; changes made on the glasses appear automatically
 within a few seconds, and **Refresh now** remains available for manual sync.
 
----
-
-## What's Next (Before Project Expo)
-**Object detection and checklist:**
-- Tune auto check-off sensitivity (reach, box padding, hold time) in real stores.
-- _(Bonus): Add more grocery items to detection by custom-training the model/adding second detection model._
-
-**Path planning:**
-- Add a time estimate based on route distance.
-- _(Bonus): Add voice narration or 3D arrow visuals for navigation._
-
-**Testing:**
-- Test overall system in real Target stores.
-- Conduct user testing and collect user experience feedback.
 
 *CMPE 195A/B - Senior Design Project | San Jose State University | Spring-Fall 2026*
