@@ -168,14 +168,40 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
 ---
 ## Demo
 
-#### Video:
+### Video:
 - 12/11/2026 (Final): [AisleVision Final Prototype Demo Video](https://drive.google.com/file/d/1u5SQ1GEWLyrCv8LNYt6JuiYCT0YskK7r/view?usp=sharing)
 - 10/26/2026 (Prototype): [AisleVision Prototype Demo Video](https://drive.google.com/file/d/1zuYUwf4mVuQKaxN_3KR-a3IoUTkmXzV9/view?usp=sharing)
 
 
-#### Screenshots:
+### Screenshots:
 
-1. Object Detection:
+#### Overview:
+<table>
+  <tr>
+    <td align="center">
+      <b>Website</b><br>
+      <sub>Website with checklist, trip time estimate, and path planning embedded in an interactive store map.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="./assets/images/prototype-website-overview.png" width="70%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <b>AR view</b><br>
+      <sub>AR view with the auto check-off toggle, remaining trip time, progress bar, checklist with aisle numbers, hand tracking status, a detected item's bounding box and confidence, and the logger.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="./assets/images/prototype-final-ar-overview.png" width="40%">
+    </td>
+  </tr>
+</table>
+
+**1. Object Detection:**
 <table>
   <tr>
     <td align="center">
@@ -195,7 +221,7 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
   </tr>
 </table>
 
-2. Checklist:
+**2. Checklist:**
 <table>
   <tr>
     <td align="center">
@@ -221,7 +247,7 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
   </tr>
 </table>
 
-3. Hand Gesture Detection and Control:
+**3. Hand Gesture Detection and Control:**
 
 - Text indicator:
 
@@ -270,6 +296,25 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
   </tr>
 </table>
 
+- Auto-check off:
+<table>
+  <tr>
+    <td align="center">
+      Figure 11. Auto check-off with 5-second countdown
+    </td>
+    <td align="center">
+      Figure 12. Open palm cancels
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="./assets/images/prototype-hand-gesture-auto-check-off.png" width="50%">
+    </td>
+    <td align="center">
+      <img src="./assets/images/prototype-hand-gesture-open-palm-cancels.jpg" width="60%">
+    </td>
+  </tr>
+</table>
 
 ---
 
