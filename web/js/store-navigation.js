@@ -9,13 +9,13 @@
     startAisle = aisle;
   }
   let pickupQueue = Promise.resolve(), tripRevision = 0;
-  function showStart(start) {
+  function showStart(start, labelText) {
     const [x, y] = start.point;
     const marker = document.getElementById('navigationStart');
     marker.setAttribute('cx', x); marker.setAttribute('cy', y);
     const label = document.getElementById('navigationStartLabel');
     label.setAttribute('x', x + 8); label.setAttribute('y', y - 8);
-    label.textContent = start.aisle ? `You are here · ${start.aisle}` : 'Start · entrance';
+    label.textContent = labelText ? labelText : start.aisle ?`You are here · ${start.aisle}` : 'You are here · entrance';
   }
   const element = (tag, attrs = {}, text) => {
     const node = document.createElementNS(NS, tag);
@@ -87,13 +87,92 @@
   }
   function formatDuration(seconds) {
     const minutes = Math.floor(seconds / 60);
-    return minutes ? `${minutes} min ${seconds % 60} sec` : `${seconds} sec`;
+    if (!minutes) return `${seconds} sec`;
+    return seconds % 60 ? `${minutes} min ${seconds % 60} sec` : `${minutes} min`;
   }
-
+  // Two-way "lanes": shift the route LANE units to the right of the walking direction, so a corridor
+  // walked out and back shows two side-by-side lines instead of one overlapping line.
+  // The first and last points stay exact so the route still starts and ends on the real points.
+  const LANE = 3;
+  function laneOffsetPath(path) {
+    if (path.length < 3) return path;
+    // Collapse unit steps into corner vertices.
+    const pts = [path[0]];
+    for (let i = 1; i < path.length - 1; i++) {
+      const [a, b, c] = [path[i - 1], path[i], path[i + 1]];
+      const d1 = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])];
+      const d2 = [Math.sign(c[0] - b[0]), Math.sign(c[1] - b[1])];
+      if (d1[0] !== d2[0] || d1[1] !== d2[1]) pts.push(b);
+    }
+    pts.push(path[path.length - 1]);
+    const normal = (a, b) => { const dx = Math.sign(b[0] - a[0]), dy = Math.sign(b[1] - a[1]); return [-dy, dx]; };
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length; i++) {
+      const nIn = i > 0 ? normal(pts[i - 1], pts[i]) : null;
+      const nOut = i < pts.length - 1 ? normal(pts[i], pts[i + 1]) : null;
+      const p = pts[i];
+      if (nIn && nOut && nIn[0] === -nOut[0] && nIn[1] === -nOut[1]) {
+        // U-turn (e.g. at an aisle stop): step across from one lane to the other.
+        out.push([p[0] + LANE * nIn[0], p[1] + LANE * nIn[1]], [p[0] + LANE * nOut[0], p[1] + LANE * nOut[1]]);
+      } else if (nIn && nOut && (nIn[0] !== nOut[0] || nIn[1] !== nOut[1])) {
+        out.push([p[0] + LANE * (nIn[0] + nOut[0]), p[1] + LANE * (nIn[1] + nOut[1])]); // corner
+      } else {
+        const n = nIn ?? nOut;
+        out.push([p[0] + LANE * n[0], p[1] + LANE * n[1]]);
+      }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
+  }
+  // Large "Estimated remaining trip" line under the checklist; hidden when there is no estimate.
+  // Set when the shopper presses "Checked out"; cleared once a new list is started.
+  let tripComplete = false;
+  // True while every item is picked up; if the list then empties, someone checked out (e.g. on the glasses).
+  let awaitingCheckout = false;
+  function showTripEstimate(route, items = []) {
+    const box = document.getElementById('tripEstimate');
+    if (!box) return;
+    const estimate = route?.estimate;
+    const pending = items.filter(item => !item.checked);
+    if (items.length === 0) {
+      // An empty list has nothing to estimate; after checkout, say the trip is done instead.
+      if (tripComplete) {
+        const done = document.createElement('strong');
+        done.textContent = 'Trip complete.';
+        box.replaceChildren(done, ' Thanks for shopping! Add items to start a new trip.');
+        box.hidden = false;
+      } else {
+        box.hidden = true;
+      }
+      return;
+    }
+    tripComplete = false;
+    if (!estimate) { box.hidden = true; box.replaceChildren?.(); return; }
+    const allPicked = pending.length === 0;
+    const label = allPicked ? 'All items picked up. Head to checkout: '
+      : route.skipped.length ? 'Estimate for mapped stops: ' : 'Estimated remaining trip: ';
+    const time = document.createElement('strong'); // HTML element; element() makes SVG nodes
+    time.textContent = formatDuration(estimate.totalSeconds);
+    const breakdown = document.createElement('small');
+    breakdown.textContent = `${formatDuration(estimate.walkingSeconds)} walking + ${formatDuration(estimate.checkoutSeconds)} checkout`;
+    box.replaceChildren(label, time, ` · ~${Math.round(estimate.distanceMeters)} m`, breakdown);
+    if (allPicked) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn-secondary btn-strong checkout-btn';
+      button.textContent = 'Checked out';
+      button.addEventListener('click', () => {
+        button.disabled = true;
+        tripComplete = true;
+        document.dispatchEvent(new CustomEvent('aislevision:checked-out'));
+      });
+      box.append(button);
+    }
+    box.hidden = false;
+  }
   async function requestRoute(aisles, from = startAisle, finishAtCheckout = false) {
     const response = await fetch('/api/navigation', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ aisles, startAisle: from, finishAtCheckout }),
     });
     if (!response.ok) throw apiError(response, '/api/navigation');
@@ -140,25 +219,28 @@
     },
     async update(items, onRoute) {
       const version = ++revision;
+      if (items.length === 0 && awaitingCheckout) tripComplete = true;
+      awaitingCheckout = items.length > 0 && items.every(item => item.checked);
       const message = document.getElementById('mapStatus');
       routeLayer?.replaceChildren();
       message.textContent = 'Updating route…';
       try {
         await ensureReady();
         if (version !== revision) return;
-                const pendingAisles = items
-          .filter(item => !item.checked)
-          .map(item => item.aisle ?? null);
-        const finishAtCheckout = items.length > 0 || startAisle !== null;
-        const route = await requestRoute(pendingAisles, startAisle, finishAtCheckout);
+        const route = await requestRoute(items.filter(item => !item.checked).map(item => item.aisle ?? null), startAisle, true);
         if (version !== revision) return;
         // Keep the server's position as is; the route already falls back to the entrance if it is unknown.
-        if (route.start) showStart(route.start);
+        // After "Checked out", the shopper is at checkout: show the way out, checkout → entrance.
+        const exiting = tripComplete && items.length === 0 && route.checkout && route.path.length > 1;
+        if (exiting) {
+          route.path = [...route.path].reverse();
+          showStart({ aisle: null, point: route.checkout }, 'You are here · checkout');
+        } else if (route.start) showStart(route.start);
         routeLayer.replaceChildren();
         if (route.path.length > 1) {
-          const points = route.path.map(point => point.join(',')).join(' ');
+          const points = laneOffsetPath(route.path).map(point => point.join(',')).join(' ');
           routeLayer.append(element('polyline', { points, fill: 'none', stroke: 'white', 'stroke-width': 7, 'stroke-linejoin': 'round' }));
-          routeLayer.append(element('polyline', { points, fill: 'none', stroke: '#dc0000', 'stroke-width': 4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+          routeLayer.append(element('polyline', { points, class: 'route-line', fill: 'none', stroke: '#dc0000', 'stroke-width': 4, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
         }
         route.stops.forEach((stop, index) => {
           const [x, y] = stop.point;
@@ -174,31 +256,32 @@
           group.append(element('text', { x: x + 9, y: markerY - 7, class: 'map-label' }, `${stop.aisle}${stop.approximate ? ' ≈' : ''}`));
           routeLayer.append(group);
         });
+        // Small direction arrows along the route, one every ARROW_SPACING map units (one group, after the markers).
+        const ARROW_SPACING = 45;
+        if (route.path.length > ARROW_SPACING + 12) {
+          const arrows = element('g', { class: 'route-arrows' });
+          for (let i = ARROW_SPACING; i < route.path.length - 12; i += ARROW_SPACING) {
+            const [cx, cy] = route.path[i];
+            const [px, py] = route.path[i - 1];
+            const angle = Math.atan2(cy - py, cx - px) * 180 / Math.PI;
+            // Same lane as the line: LANE units to the right of the walking direction.
+            const x = cx - LANE * Math.sign(cy - py), y = cy + LANE * Math.sign(cx - px);
+            arrows.append(element('path', { d: 'M -3.5 -3 L 3.5 0 L -3.5 3 Z', transform: `translate(${x} ${y}) rotate(${angle})`, fill: 'white' }));
+          }
+          routeLayer.append(arrows);
+        }
         const next = route.stops[0];
         const names = next ? items.filter(item => !item.checked && (item.aisle ?? '').trim().toUpperCase() === next.aisle).map(item => item.name).join(', ') : '';
         message.textContent = next ? `Next: ${names} · ${next.aisle}. ${route.stops.length} aisle stops.` : 'No mapped destinations remaining.';
+        if (exiting) message.textContent = 'Trip complete. Route back to the entrance.';
+        else if (route.checkout) message.textContent += next ? ' Route ends at checkout.' : ' Head to checkout.';
+        showTripEstimate(route, items);
         if (route.skipped.length) message.textContent += ` Not routed: ${route.skipped.map(stop => `${stop.aisle || 'No aisle'} (${stop.reason})`).join(', ')}.`;
-                if (route.estimate) {
-          const {
-            distanceMeters,
-            walkingSeconds,
-            checkoutSeconds,
-            totalSeconds,
-          } = route.estimate;
-          const label = route.skipped.length
-            ? 'Estimate for mapped stops'
-            : 'Estimated remaining trip';
-
-          message.textContent +=
-            ` ${label}: ~${Math.round(distanceMeters)} m · ${formatDuration(totalSeconds)} ` +
-            `(${formatDuration(walkingSeconds)} walking + ${formatDuration(checkoutSeconds)} checkout).`;
-        } else if (finishAtCheckout) {
-          message.textContent += ' Checkout route unavailable.';
-        }
         onRoute(route);
       } catch (error) {
         if (version !== revision) return;
         routeLayer?.replaceChildren();
+        showTripEstimate(null, items);
         message.textContent = `Navigation unavailable. ${error instanceof Error ? error.message : 'Refresh to retry.'} Your checklist is still available.`;
         console.error('Store navigation failed:', error);
       }

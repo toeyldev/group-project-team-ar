@@ -69,6 +69,7 @@
 
     <p class="app-status" id="appStatus" role="status" aria-live="polite"></p>
     <ul class="shopping-list" id="shoppingList"></ul>
+    <p class="trip-estimate" id="tripEstimate" role="status" aria-live="polite" hidden></p>
 
     <div class="app-actions">
       <button type="button" class="btn-secondary" id="clearPickedBtn">Remove picked up</button>
@@ -89,9 +90,15 @@
     <p class="app-subtitle map-help">Drag to pan · scroll or use +/− to zoom · arrow keys to pan</p>
     <svg id="storeMap" role="img" aria-label="Target floor plan with red shopping route" tabindex="0" preserveAspectRatio="xMidYMid meet" viewBox="0 0 492 540">
       <image id="storeMapImage" href="/assets/target-san-jose-west.png" width="492" height="540" />
+      <g id="storeMapLandmarks">
+        <rect x="90" y="506" width="12" height="12" rx="2" fill="#15803d" stroke="white" stroke-width="2" />
+        <text x="87" y="515" text-anchor="end" class="map-label">Entrance</text>
+        <rect x="180" y="430" width="12" height="12" rx="2" fill="#111827" stroke="white" stroke-width="2" />
+        <text x="186" y="453" text-anchor="middle" class="map-label">Checkout</text>
+      </g>
       <g id="storeMapRoute"></g>
       <circle id="navigationStart" cx="96" cy="512" r="5" fill="#2563eb" stroke="white" stroke-width="2" />
-      <text id="navigationStartLabel" x="104" y="504" class="map-label">Start · entrance</text>
+      <text id="navigationStartLabel" x="104" y="504" class="map-label">You are here · entrance</text>
     </svg>
     <p id="mapStatus" class="map-status" role="status" aria-live="polite">Loading map…</p>
   </section>

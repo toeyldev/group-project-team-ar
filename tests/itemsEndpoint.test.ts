@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { orderTargetChecklist as orderChecklist, resolveNavigationStart } from './targetNavigation.js';
+import { orderTargetChecklist as orderChecklist, resolveNavigationStart } from '../server/src/targetNavigation.js';
 
 test('GET /api/items passes database rows through ordering and keeps the array contract', async () => {
-  const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../server/src/index.ts', import.meta.url), 'utf8');
   const handlerSource = source.slice(source.indexOf("app.get('/api/items'"), source.indexOf("app.post('/api/items'"));
   const rows = [
     { id: 1, name: 'Microwave', aisle: 'D74', status: 'not_picked_up' as const },
@@ -46,7 +46,7 @@ test('GET /api/items passes database rows through ordering and keeps the array c
 });
 
 test('PATCH picked_up saves the item aisle as the trip position; unmapped aisles and unchecking keep it', async () => {
-  const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../server/src/index.ts', import.meta.url), 'utf8');
   const handlerSource = source.slice(source.indexOf("app.patch('/api/items/:id'"), source.indexOf("app.delete('/api/items/:id'"));
   const rows = new Map([
     [1, { id: 1, name: 'Laptop', aisle: 'D27', status: 'not_picked_up' }],

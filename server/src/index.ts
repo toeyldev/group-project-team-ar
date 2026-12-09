@@ -59,8 +59,20 @@ app.post('/api/navigation', (req, res) => {
     res.status(400).json({ error: 'finishAtCheckout must be a boolean' });
     return;
   }
+  res.json(navigate(aisles, undefined, startAisle, finishAtCheckout ?? false));
+});
 
-  res.json(navigate(aisles, undefined, startAisle, finishAtCheckout));
+// Remaining trip time for the glasses: unchecked items from the shared trip position to checkout.
+app.get('/api/trip-estimate', async (_req, res) => {
+  try {
+    const items = await listItems();
+    const pending = items.filter(item => item.status !== 'picked_up');
+    const tripAisle = items.some(item => item.status === 'picked_up') ? await getTripPosition() : null;
+    const route = navigate(pending.map(item => item.aisle), undefined, tripAisle, true);
+    res.json({ estimate: route.estimate, stops: route.stops.length, skipped: route.skipped.length });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
 });
 
 app.get('/api/items', async (req, res) => {
@@ -71,9 +83,15 @@ app.get('/api/items', async (req, res) => {
       return;
     }
     // Without ?startAisle, route from the saved trip position shared by the glasses and website.
-    const tripAisle = await getTripPosition();
+    const items = await listItems();
+    let tripAisle = await getTripPosition();
+    // Nothing checked off yet means the trip hasn't started: route from the entrance.
+    if (tripAisle !== null && !items.some(item => item.status === 'picked_up')) {
+      await setTripPosition(null);
+      tripAisle = null;
+    }
     res.set('X-Trip-Start-Aisle', tripAisle ?? '');
-    res.json(orderChecklist(await listItems(), startAisle ?? tripAisle));
+    res.json(orderChecklist(items, startAisle ?? tripAisle));
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }
@@ -138,6 +156,19 @@ app.delete('/api/items/:id', async (req, res) => {
 app.get('/api/trip', async (_req, res) => {
   try {
     res.json({ startAisle: await getTripPosition() });
+  } catch (e) {
+    res.status(500).json({ error: String(e) });
+  }
+});
+
+// "Checked out" from the glasses or website: remove the picked-up items and go back to the entrance.
+app.post('/api/trip/checkout', async (_req, res) => {
+  try {
+    const items = await listItems();
+    const picked = items.filter(item => item.status === 'picked_up');
+    for (const item of picked) await deleteItem(item.id);
+    await setTripPosition(null);
+    res.json({ removed: picked.length });
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }

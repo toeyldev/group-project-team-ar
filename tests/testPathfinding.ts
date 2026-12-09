@@ -5,9 +5,9 @@
 
 import assert from 'node:assert/strict';
 
-import { findPath, type Point } from './astar.js';
-import { planRoute } from './routePlanner.js';
-import { loadStoreMap } from './storeMap.js';
+import { findPath, type Point } from '../server/src/pathfinding/astar.js';
+import { planRoute } from '../server/src/pathfinding/routePlanner.js';
+import { loadStoreMap } from '../server/src/pathfinding/storeMap.js';
 
 // Load our demo grocery store
 const map = loadStoreMap();

@@ -24,6 +24,10 @@ const RESULT_SECONDS = 1.5
 // Pinch strength below which the hand counts as open for the cancel gesture
 const OPEN_PINCH_STRENGTH = 0.3
 
+// A touch survives tracking dropouts this short, so a flickering hand or box
+// does not restart the hold timer
+const TOUCH_GRACE_SECONDS = 0.3
+
 /** Duck-typed hooks exposed by GroceryListController.js */
 interface ChecklistHooks {
   findUncheckedByName(name: string): {id: number; name: string} | null
@@ -89,20 +93,20 @@ export class AutoCheckOff extends BaseScriptComponent {
   @input
   @hint("Seconds an item stays touchable after it was last detected (the hand can hide it)")
   @widget(new SliderWidget(0, 2, 0.05))
-  detectionMemorySeconds: number = 0.5
+  detectionMemorySeconds: number = 1
 
   @input
   @hint("Closest a hand joint can be to the camera (cm) and still count as touching")
-  minReach: number = 15
+  minReach: number = 10
 
   @input
   @hint("Farthest a hand joint can be from the camera (cm) and still count as touching")
-  maxReach: number = 75
+  maxReach: number = 90
 
   @input
   @hint("Extra margin around each detection box, in camera UV units")
   @widget(new SliderWidget(0, 0.2, 0.01))
-  boxPadding: number = 0.05
+  boxPadding: number = 0.1
 
   @input
   @hint("Seconds an open palm must face the glasses to cancel")
@@ -126,6 +130,7 @@ export class AutoCheckOff extends BaseScriptComponent {
   private cooldownUntil = new Map<string, number>()
   private touchLabel: string = null
   private touchStart: number = 0
+  private touchLastSeen: number = 0
   private palmStart: number = -1
   private pending: Pending = null
   private resultUntil: number = 0
@@ -216,9 +221,12 @@ export class AutoCheckOff extends BaseScriptComponent {
   private updateTouch(now: number): void {
     const label = this.findTouchedLabel(now)
     if (!label) {
-      this.touchLabel = null
+      if (this.touchLabel && now - this.touchLastSeen > TOUCH_GRACE_SECONDS) {
+        this.touchLabel = null
+      }
       return
     }
+    this.touchLastSeen = now
     if (label !== this.touchLabel) {
       this.touchLabel = label
       this.touchStart = now
@@ -273,17 +281,26 @@ export class AutoCheckOff extends BaseScriptComponent {
       return null
     }
 
+    // Only boxes for unchecked list items count. Otherwise a bigger box the hand
+    // is also inside (often "person" for your own arm) wins and blocks the item.
+    // When several list items overlap, the smallest box is the most specific.
     let touched: string = null
+    let touchedArea = Infinity
     this.seen.forEach((item, label) => {
-      if (touched || now - item.time > this.detectionMemorySeconds) {
+      if (now - item.time > this.detectionMemorySeconds) {
         return
       }
       const until = this.cooldownUntil.get(label)
       if (until !== undefined && now < until) {
         return
       }
+      const area = item.bbox[2] * item.bbox[3]
+      if (area >= touchedArea || !this.hooks().findUncheckedByName(label)) {
+        return
+      }
       if (uvs.some((uv) => this.insideBox(uv, item.bbox))) {
         touched = label
+        touchedArea = area
       }
     })
     return touched

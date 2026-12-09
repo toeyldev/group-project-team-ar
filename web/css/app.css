@@ -369,6 +369,11 @@
 .map-status { border-top: 1px solid var(--border); min-height: 65px; }
 .list-item.next-stop { background: #fff1f2; border-left: 4px solid #dc0000; padding-left: 18px; }
 .item-delete:focus-visible { opacity: 1; }
+.trip-estimate { margin: 0; padding: 14px 24px; border-top: 1px solid var(--border); background: #f8fafc; font-size: 15px; color: #111827; }
+.trip-estimate strong { color: #b91c1c; font-size: 18px; }
+.trip-estimate small { display: block; margin-top: 2px; font-size: 13px; color: #4b5563; }
+.trip-estimate[hidden] { display: none; }
+.trip-estimate .checkout-btn { display: block; margin-top: 10px; width: 100%; min-height: 44px; }
 @media (max-width: 960px) {
   .app-main { grid-template-columns: minmax(0, 1fr); max-width: 680px; }
   .item-delete { opacity: 1; }
@@ -379,3 +384,7 @@
   .item-input { min-width: 0; }
   .app-main { padding: 16px 10px; }
 }
+/* Animated route: red dashes march along the walking direction over the white halo. */
+.route-line { stroke-dasharray: 12 5; animation: route-flow 0.9s linear infinite; }
+@keyframes route-flow { to { stroke-dashoffset: -17; } }
+@media (prefers-reduced-motion: reduce) { .route-line { animation: none; stroke-dasharray: none; } }

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { GroceryRow } from './db.js';
-import { orderChecklist } from './checklistOrdering.js';
-import { loadStoreMap } from './pathfinding/storeMap.js';
-import { planRoute } from './pathfinding/routePlanner.js';
+import type { GroceryRow } from '../server/src/db.js';
+import { orderChecklist } from '../server/src/checklistOrdering.js';
+import { loadStoreMap } from '../server/src/pathfinding/storeMap.js';
+import { planRoute } from '../server/src/pathfinding/routePlanner.js';
 
 const row = (id: number, aisle: string | null, done = false): GroceryRow => ({
   id, name: `item ${id}`, aisle, status: done ? 'picked_up' : 'not_picked_up',

@@ -16,6 +16,13 @@ var progressWidgets = null;
 var completedCount = 0;
 var totalCount = 0;
 var lastDebugKey = "";
+// Remaining trip time line under the title, from GET /api/trip-estimate
+var tripTimeText = "";
+// Pinchable "Checked out" row, shown once every item is picked up (same as the website button)
+var checkoutRow = null;
+var checkoutInFlight = false;
+// Set after checking out, so an empty list says "Trip complete" until new items arrive
+var tripDone = false;
 var BAR_CORNER_RADIUS = 0.5;
 var BAR_TRACK_COLOR = new vec4(1, 1, 1, 0.25);
 var BAR_FILL_COLOR = new vec4(0.15, 0.65, 0.25, 0.6);
@@ -58,7 +65,13 @@ function getInternetModule() {
 function formatHeader(items) {
   var lines = ["Grocery List"];
   if (items.length === 0) {
-    lines.push("No items yet.");
+    lines.push(tripDone ? "Trip complete. Thanks for shopping!" : "No items yet.");
+  } else if (allPickedUp(items)) {
+    lines.push("All picked up. Head to checkout,");
+    lines.push("then pinch Checked out.");
+  }
+  if (tripTimeText) {
+    lines.push(tripTimeText);
   }
   lines.push("");
   lines.push("Progress:");
@@ -138,6 +151,7 @@ function setProgress(items) {
 }
 
 function updateHeader(items) {
+  updateCheckoutRow();
   setProgress(items);
   lastChecklist = formatHeader(items);
   displayMessage(lastChecklist);
@@ -170,6 +184,62 @@ function layoutRows() {
   rowOrder.forEach(function(id, index) {
     rows[id].object.getTransform().setLocalPosition(new vec3(0, -script.rowSpacing * (index + 1), 0));
   });
+}
+
+function allPickedUp(items) {
+  return items.length > 0 && items.every(function(item) { return item.checked === true; });
+}
+
+// Shows the "Checked out" row under the last item while everything is picked up
+function updateCheckoutRow() {
+  var show = allPickedUp(currentItems()) && !checkoutInFlight;
+  if (show && !checkoutRow) {
+    checkoutRow = createRow({});
+    checkoutRow.pinchRow.onToggle = onCheckoutPinched;
+  }
+  if (!checkoutRow) {
+    return;
+  }
+  checkoutRow.object.enabled = show;
+  if (show) {
+    checkoutRow.pinchRow.setItem(-1, "Checked out  (pinch)", false, "");
+    checkoutRow.object.getTransform().setLocalPosition(new vec3(0, -script.rowSpacing * (rowOrder.length + 1.5), 0));
+  }
+}
+
+async function onCheckoutPinched(pinchRow) {
+  if (checkoutInFlight) {
+    return;
+  }
+  checkoutInFlight = true;
+  pinchRow.setChecked(true);
+  try {
+    if (script.mockMode) {
+      mockItems = mockItems.filter(function(item) { return !item.checked; });
+    } else {
+      var response = await getInternetModule().fetch(script.apiUrl.replace(/\/items\/?$/, "/trip/checkout"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+      print("GroceryListController checkout status: " + response.status);
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error("HTTP " + response.status);
+      }
+    }
+    tripDone = true;
+    tripTimeText = "";
+    // Drop the picked-up rows now instead of waiting for the next poll
+    renderChecklist(currentItems().filter(function(item) { return !item.checked; }).map(function(item) {
+      return { id: item.id, name: item.name, checked: false, aisle: rows[item.id].pinchRow.aisle };
+    }));
+  } catch (error) {
+    print("GroceryListController checkout error: " + (error && error.message ? error.message : String(error)));
+    pinchRow.setChecked(false);
+  } finally {
+    checkoutInFlight = false;
+    updateCheckoutRow();
+  }
 }
 
 // Stacks header text, progress bar, count text and rows top to bottom, however tall each one is
@@ -275,6 +345,11 @@ function currentItems() {
 }
 
 function renderChecklist(items) {
+  if (items.length > 0) {
+    tripDone = false;
+  } else if (allPickedUp(currentItems())) {
+    tripDone = true; // checked out somewhere else, e.g. on the website
+  }
   syncRows(items);
   updateHeader(currentItems());
 }
@@ -351,6 +426,22 @@ function scheduleNextPoll() {
   event.reset(POLL_INTERVAL_SECONDS);
 }
 
+// Fetch the remaining trip time and hide the line if there is a failure
+async function updateTripTime(internetModule) {
+  try {
+    var response = await internetModule.fetch(script.apiUrl.replace(/\/items\/?$/, "/trip-estimate"));
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error("HTTP " + response.status);
+    }
+    var body = await response.json();
+    var seconds = body && body.estimate ? body.estimate.totalSeconds : null;
+    tripTimeText = typeof seconds === "number" ? "Trip: ~" + Math.max(1, Math.round(seconds / 60)) + " min left" : "";
+  } catch (error) {
+    print("GroceryListController trip time unavailable: " + (error && error.message ? error.message : String(error)));
+    tripTimeText = "";
+  }
+}
+
 async function pollChecklist() {
   if (requestInProgress) {
     scheduleNextPoll();
@@ -387,9 +478,15 @@ async function pollChecklist() {
     if (!Array.isArray(data)) {
       throw new Error("API response is not an items array");
     }
-    renderChecklist(data.map(function(row) {
+    var items = data.map(function(row) {
       return { id: row.id, name: row.name, aisle: row.aisle, checked: row.status === "picked_up" };
-    }));
+    });
+    if (items.some(function(item) { return !item.checked; })) {
+      await updateTripTime(internetModule);
+    } else {
+      tripTimeText = ""; // nothing left to pick up
+    }
+    renderChecklist(items);
   } catch (error) {
     var details = error && error.message ? error.message : String(error);
     print("GroceryListController request error: " + details);

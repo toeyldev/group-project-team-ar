@@ -122,7 +122,7 @@ Errors: `400` for invalid input or an unknown aisle, `404` if no walkable route 
 git checkout feature/2d-path-planning
 cd server
 npm install
-npx tsx src/pathfinding/testPathfinding.ts
+npx tsx ../tests/testPathfinding.ts
 ```
 
 ### 5. Next Steps

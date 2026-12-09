@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { floorPlan, navigate, targetMap, orderTargetChecklist } from './targetNavigation.js';
-import { isWalkable } from './pathfinding/astar.js';
-import type { GroceryRow } from './db.js';
+import { floorPlan, navigate, targetMap, orderTargetChecklist } from '../server/src/targetNavigation.js';
+import { isWalkable } from '../server/src/pathfinding/astar.js';
+import type { GroceryRow } from '../server/src/db.js';
 
 const row = (id: number, aisle: string | null, done = false): GroceryRow => ({
   id, name: String(id), aisle, status: done ? 'picked_up' : 'not_picked_up',
@@ -61,7 +61,7 @@ test('supports all configured access points and over eight unique aisles without
 });
 
 test('stateless endpoints validate input and return image geometry and routes', () => {
-  const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../server/src/index.ts', import.meta.url), 'utf8');
   const handlers: Record<string, (req: any, res: any) => void> = {};
   vm.runInNewContext(source.slice(source.indexOf("app.get('/api/store-map'"), source.indexOf("app.get('/api/items'")), {
     app: { get: (url: string, fn: any) => { handlers[url] = fn; }, post: (url: string, fn: any) => { handlers[url] = fn; } }, floorPlan, navigate,
@@ -110,13 +110,13 @@ test('website draws red SVG line, clears on empty list, and shares image/overlay
   const context = vm.createContext({ console: { error() {} }, window: {}, document: {
     getElementById: getNode, createElementNS: () => new FakeNode(),
   }, fetch: async (url: string, options?: any) => ({ ok: true, json: async () => url === '/api/store-map' ? floorPlan : navigate(JSON.parse(options.body).aisles) }) });
-  vm.runInContext(readFileSync(new URL('../../web/js/store-navigation.js', import.meta.url), 'utf8'), context);
+  vm.runInContext(readFileSync(new URL('../web/js/store-navigation.js', import.meta.url), 'utf8'), context);
   await vm.runInContext(`window.StoreNavigation.update([{ name: 'Fork', aisle: 'E73' }, { name: 'Microwave', aisle: 'D74' }, { name: 'Banana', aisle: 'B49' }], () => {})`, context);
   const svg = getNode('storeMap'), layer = svg.children[1];
   assert.equal(svg.children[0].attrs.href, floorPlan.image);
   assert.equal(layer.children[1].attrs.stroke, '#dc0000');
   assert.equal(layer.children[1].attrs['stroke-width'], 4);
-  assert.equal(layer.children.length, 5); // white halo + red line + three markers
+  assert.equal(layer.children.length, 6); // white halo + red line + three markers + direction arrows
   assert.match(getNode('mapStatus').textContent, /Next:.*3 aisle stops/);
   svg.listeners.wheel({ preventDefault() {}, deltaY: -1 });
   assert.notEqual(svg.attrs.viewBox, '0 0 492 540');
@@ -131,7 +131,7 @@ test('website checklist matches returned map order and groups completed rows at 
   const context = vm.createContext({ window: { StoreNavigation: { update(items: any[], callback: any) {
     callback(navigate(items.filter(item => !item.checked).map(item => item.aisle)));
   } } }, document: { addEventListener() {}, getElementById: (id: string) => nodes[id] ??= new FakeNode(), createElement: () => new FakeNode() }, localStorage: { setItem() {} } });
-  vm.runInContext(readFileSync(new URL('../../web/js/app.js', import.meta.url), 'utf8'), context);
+  vm.runInContext(readFileSync(new URL('../web/js/app.js', import.meta.url), 'utf8'), context);
   vm.runInContext(`items = [{id:1,name:'Banana',aisle:'B49',checked:false},{id:2,name:'Fork',aisle:'E73',checked:true},{id:3,name:'Microwave',aisle:'D74',checked:false}]; renderList();`, context);
   assert.equal(vm.runInContext('items[items.length - 1].id', context), 2);
   assert.equal(vm.runInContext('items[0].stopNumber', context), 1);
@@ -151,7 +151,7 @@ test('late navigation responses cannot overwrite newer checklist routes; failure
     if (requests === 3) throw new Error('offline');
     return { ok: true, json: async () => navigate([]) };
   } });
-  vm.runInContext(readFileSync(new URL('../../web/js/store-navigation.js', import.meta.url), 'utf8'), context);
+  vm.runInContext(readFileSync(new URL('../web/js/store-navigation.js', import.meta.url), 'utf8'), context);
   const old = vm.runInContext(`window.StoreNavigation.update([{aisle:'E73'}], () => { throw Error('stale callback'); })`, context);
   await new Promise(resolve => setImmediate(resolve));
   await vm.runInContext('window.StoreNavigation.update([], () => {})', context);
@@ -172,7 +172,7 @@ test('missing map API retains floor plan and controls, reports restart action an
   }, fetch: async (url: string, options?: any) => ({ ok: available, status: available ? 200 : 404,
     json: async () => url === '/api/store-map' ? floorPlan : navigate(JSON.parse(options.body).aisles),
   }) });
-  vm.runInContext(readFileSync(new URL('../../web/js/store-navigation.js', import.meta.url), 'utf8'), context);
+  vm.runInContext(readFileSync(new URL('../web/js/store-navigation.js', import.meta.url), 'utf8'), context);
   await vm.runInContext('window.StoreNavigation.update([], () => {})', context);
   assert.match(nodes.mapStatus.textContent, /Restart the Node server/);
   assert.equal(nodes.storeMap.children[0], nodes.storeMapImage);

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { floorPlan, navigate, orderTargetChecklist, resolveNavigationStart, targetMap } from './targetNavigation.js';
-import { findPath, isWalkable } from './pathfinding/astar.js';
-import type { GroceryRow } from './db.js';
+import { floorPlan, navigate, orderTargetChecklist, resolveNavigationStart, targetMap } from '../server/src/targetNavigation.js';
+import { findPath, isWalkable } from '../server/src/pathfinding/astar.js';
+import type { GroceryRow } from '../server/src/db.js';
 
 const example = ['E66', 'D27', 'D36', 'B39', 'MN50'];
 test('A* routes from entrance then E66 and D27, with matching checklist order and no entrance detour', () => {
@@ -41,7 +41,7 @@ class Node {
   addEventListener(name: string, callback: any) { this.events[name] = callback; }
   querySelectorAll() { return []; }
 }
-const source = (file: string) => readFileSync(new URL(`../../web/js/${file}`, import.meta.url), 'utf8');
+const source = (file: string) => readFileSync(new URL(`../web/js/${file}`, import.meta.url), 'utf8');
 type FakeServer = { position: string | null };
 async function browser(server: FakeServer = { position: null }) {
   const storage = new Map<string, string>();

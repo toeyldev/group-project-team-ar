@@ -26,6 +26,7 @@
   ExportUid: 00000000-0000-0000-0000-000000000000
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
+    allowedLabels: false
     centerThreshold: false
     classLabels: false
     debugLogging: false
@@ -61,6 +62,8 @@
         - Table
         - Sofa
       enableAllClasses: true
+      allowedLabels: !<string[]>
+        []
       enableCallbacks: false
       debugLogging: true
       logText: !<reference.Text> 00000000-0000-0000-0000-000000000000
@@ -83,6 +86,7 @@
     - '// @input float iouThreshold = 0.5 {"hint":"IOU threshold for non-maximum suppression (0-1)- Non-Maximum Suppression (NMS) is a technique used in object detection to remove redundant bounding boxes for the same object. Higher threshold (e.g., 0.8-0.9): More permissive - allows more overlapping boxes to remain - Lower threshold (e.g., 0.3-0.5): More strict - removes more overlapping boxes", "widget":"slider", "min":0, "max":1, "step":0.01}'
     - '// @input string[] classLabels = {"Chair","Table","Sofa"} {"hint":"Class labels"}'
     - '// @input bool enableAllClasses = true {"hint":"Enable all classes by default"}'
+    - '// @input string[] allowedLabels = {} {"hint":"Only keep detections with these labels (e.g. bottle, banana). Leave empty to keep every class"}'
     - '// @input bool enableCallbacks {"hint":"Enable callbacks for detection updates"}'
     - '// @input bool debugLogging {"hint":"Log detection results to console"}'
     - '// @input Component.Text logText {"hint":"Text component to display logs"}'
