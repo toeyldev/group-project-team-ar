@@ -1,8 +1,5 @@
 # AisleVision
 
-For automatic shopping order in the Node backend and website, see
-[checklist ordering and local testing](docs/checklist-ordering.md).
-
 ## Team
 
 | Name | GitHub | Email |
@@ -43,7 +40,7 @@ AisleVision is an Augmented Reality (AR) grocery assistant designed for Snap Spe
   - When every item is picked up, a "Checked out" row appears (pinch on the glasses, or click on the website). It removes the picked-up items and resets the route to the entrance.
 - **Path Planning:**
   - 2D store-map data collection and an A* pathfinding algorithm with unit tests (branch: `feature/2d-path-planning`).
-  - 2D path planning is integrated into the checklist, so items are reordered based on their location in the store.
+  - 2D path planning is integrated into the checklist, so items are reordered based on their location in the store (Documentation for reference: [Target store navigation](docs/target-store-navigation.md), [checklist ordering](docs/checklist-ordering.md)).
   - The remaining trip time is estimated from the route distance plus checkout time, and shown on the glasses and the website.
 
 ---
