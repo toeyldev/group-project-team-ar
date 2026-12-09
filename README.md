@@ -169,7 +169,8 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
 ## Demo
 
 #### Video:
-[AisleVision Prototype Demo Video](https://drive.google.com/file/d/1zuYUwf4mVuQKaxN_3KR-a3IoUTkmXzV9/view?usp=sharing)
+- 12/11/2026 (Final): [AisleVision Final Prototype Demo Video](https://drive.google.com/file/d/1u5SQ1GEWLyrCv8LNYt6JuiYCT0YskK7r/view?usp=sharing)
+- 10/26/2026 (Prototype): [AisleVision Prototype Demo Video](https://drive.google.com/file/d/1zuYUwf4mVuQKaxN_3KR-a3IoUTkmXzV9/view?usp=sharing)
 
 
 #### Screenshots:
