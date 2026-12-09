@@ -44,11 +44,11 @@
   DefaultScriptInputs:
     - groceryText: !<reference.Text> 00000000-0000-0000-0000-000000000000
       internetModule: !<reference.InternetModule> 00000000-0000-0000-0000-000000000000
-      apiUrl: "http://127.0.0.1:8000/api/lists/demo/items"
+      apiUrl: "http://127.0.0.1:3000/api/items"
       mockMode: false
       itemRowPrefab: !<reference.ObjectPrefab> 00000000-0000-0000-0000-000000000000
       rowsParent: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
-      rowSpacing: !<float> 3.000000
+      rowSpacing: !<float> 4.000000
   ScriptTypes:
     -
       {}
