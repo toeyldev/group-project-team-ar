@@ -178,25 +178,21 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
 #### Overview:
 <table>
   <tr>
-    <td align="center">
-      <b>Website</b><br>
+    <td align="center" valign="top">
+      <b>Figure 1. Website overview</b><br>
       <sub>Website with checklist, trip time estimate, and path planning embedded in an interactive store map.</sub>
     </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="./assets/images/prototype-website-overview.png" width="70%">
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <b>AR view</b><br>
+    <td align="center" valign="top">
+      <b>Figure 2. AR view</b><br>
       <sub>AR view with the auto check-off toggle, remaining trip time, progress bar, checklist with aisle numbers, hand tracking status, a detected item's bounding box and confidence, and the logger.</sub>
     </td>
   </tr>
   <tr>
-    <td align="center">
-      <img src="./assets/images/prototype-final-ar-overview.png" width="40%">
+    <td align="center" valign="top">
+      <img src="./assets/images/prototype-website-overview.png" width="70%">
+    </td>
+    <td align="center" valign="top">
+      <img src="./assets/images/prototype-final-ar-overview.png" width="90%">
     </td>
   </tr>
 </table>
@@ -205,10 +201,10 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
 <table>
   <tr>
     <td align="center">
-      Figure 1. Detected object with bounding box
+      Figure 3. Detected object with bounding box
     </td>
     <td align="center">
-      Figure 2. Object detection logger
+      Figure 4. Object detection logger
     </td>
   </tr>
   <tr>
@@ -225,13 +221,13 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
 <table>
   <tr>
     <td align="center">
-      Figure 3. Initial
+      Figure 5. Initial
     </td>
     <td align="center">
-      Figure 4. In Progress
+      Figure 6. In Progress
     </td>
     <td align="center">
-      Figure 5. Completed
+      Figure 7. Completed
     </td>
   </tr>
   <tr>
@@ -254,13 +250,13 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
 <table>
   <tr>
     <td align="center">
-      Figure 6. Hands Not Detected
+      Figure 8. Hands Not Detected
     </td>
     <td align="center">
-      Figure 7. Right Hand Detected
+      Figure 9. Right Hand Detected
     </td>
     <td align="center">
-      Figure 8. Right Hand Pinch Detected
+      Figure 10. Right Hand Pinch Detected
     </td>
   </tr>
   <tr>
@@ -280,10 +276,10 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
 <table>
   <tr>
     <td align="center">
-      Figure 9. Default cursor
+      Figure 11. Default cursor
     </td>
     <td align="center">
-      Figure 10. Pinch cursor
+      Figure 12. Pinch cursor
     </td>
   </tr>
   <tr>
@@ -300,10 +296,10 @@ Step-by-step Windows setup: [tests/README.md](tests/README.md).
 <table>
   <tr>
     <td align="center">
-      Figure 11. Auto check-off with 5-second countdown
+      Figure 13. Auto check-off with 5-second countdown
     </td>
     <td align="center">
-      Figure 12. Open palm cancels
+      Figure 14. Open palm cancels
     </td>
   </tr>
   <tr>
